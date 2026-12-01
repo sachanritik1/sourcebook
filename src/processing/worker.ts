@@ -9,7 +9,7 @@ import {
   type EmbeddingProvider,
 } from "../ai/embeddings";
 import { limitEmbeddings, ProviderBudgetError } from "../ai/provider-budget";
-import { createPool } from "../db/pool";
+import { createBackgroundPool } from "../db/pool";
 import { FixedWindowLimiter } from "../rate-limit/fixed-window";
 import { configuredRateLimit } from "../rate-limit/middleware";
 import {
@@ -91,12 +91,25 @@ export async function processQueuedDocument(
   }
 }
 
+// BullMQ fails a job that stalled more than maxStalledCount times without
+// calling the processor, so the catch above never records that failure.
+export async function recordDeferredFailure(
+  pool: Pool,
+  job: Job<DocumentEvent>,
+  error: Error,
+): Promise<void> {
+  if (!job.deferredFailure) return;
+  const event = documentEventSchema.parse(job.data);
+  const maxAttempts = job.opts.attempts ?? 1;
+  await recordFailure(pool, event, maxAttempts, maxAttempts, error);
+}
+
 async function main() {
   const databaseUrl = process.env.DATABASE_URL;
   const redisUrl = process.env.REDIS_URL;
   if (!databaseUrl || !redisUrl)
     throw new Error("DATABASE_URL and REDIS_URL are required");
-  const pool = createPool(databaseUrl);
+  const pool = createBackgroundPool(databaseUrl);
   const objects = configuredObjectStore();
   const baseEmbeddings = createEmbeddingProvider();
   const budgetConnection =
@@ -104,6 +117,7 @@ async function main() {
       ? new IORedis(redisUrl, {
           maxRetriesPerRequest: 1,
           enableOfflineQueue: false,
+          commandTimeout: 5_000,
         })
       : null;
   const embeddings = budgetConnection
@@ -129,9 +143,16 @@ async function main() {
     },
   );
   worker.on("error", (error) => logger.error({ err: error }, "worker error"));
-  worker.on("failed", (job, error) =>
-    logger.error({ err: error, bullJobId: job?.id }, "BullMQ job failed"),
-  );
+  worker.on("failed", (job, error) => {
+    logger.error({ err: error, bullJobId: job?.id }, "BullMQ job failed");
+    if (job)
+      recordDeferredFailure(pool, job, error).catch((failure) =>
+        logger.error(
+          { err: failure, bullJobId: job.id },
+          "stalled job failure not recorded; reconciler will retry",
+        ),
+      );
+  });
   const shutdown = async () => {
     await worker.close();
     await connection.quit();

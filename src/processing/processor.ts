@@ -263,12 +263,17 @@ export async function processDocumentEvent(
       throw error;
     }
   } finally {
+    let unlockError: Error | undefined;
     if (locked)
-      await client.query(
-        "SELECT pg_advisory_unlock(hashtextextended($1::text, 0))",
-        [event.workspaceId],
-      );
-    client.release();
+      await client
+        .query("SELECT pg_advisory_unlock(hashtextextended($1::text, 0))", [
+          event.workspaceId,
+        ])
+        .catch((error: Error) => {
+          unlockError = error;
+        });
+    // Discard a connection that could not unlock; closing its session frees the lock.
+    client.release(unlockError);
   }
 }
 

@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { DelayedError, Queue, UnrecoverableError, type Job } from "bullmq";
+import {
+  DelayedError,
+  Queue,
+  UnrecoverableError,
+  Worker,
+  type Job,
+} from "bullmq";
 import IORedis from "ioredis";
 import request from "supertest";
 import { createApp } from "../../src/app";
@@ -27,7 +33,10 @@ import {
 } from "../../src/processing/processor";
 import { publishPending, reconcileJobs } from "../../src/processing/publisher";
 import type { DocumentEvent } from "../../src/processing/types";
-import { processQueuedDocument } from "../../src/processing/worker";
+import {
+  processQueuedDocument,
+  recordDeferredFailure,
+} from "../../src/processing/worker";
 import { PROVIDER_AWARE_BACKOFF } from "../../src/processing/backoff";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -1083,6 +1092,121 @@ describe.skipIf(!databaseUrl || !redisUrl)("document processing", () => {
       [upload.body.jobId],
     );
     expect(replayed.rows[0]).toEqual({ status: "failed", attempts_made: 1 });
+  });
+
+  it("dead-letters a job BullMQ fails after repeated stalls without running it", async () => {
+    const { owner, workspaceId } = await setup();
+    const upload = await request(app!)
+      .post(`/workspaces/${workspaceId}/documents`)
+      .set("Idempotency-Key", randomUUID())
+      .auth(owner.body.token, { type: "bearer" })
+      .attach("file", Buffer.from("Stalled worker example."), {
+        filename: "stalled.txt",
+        contentType: "text/plain",
+      })
+      .expect(202);
+    const jobId = upload.body.jobId as string;
+    expect(await publishPending(pool!, queue!)).toBe(1);
+    const row = await pool!.query(
+      "SELECT id FROM outbox_events WHERE job_id = $1",
+      [jobId],
+    );
+    const eventId = row.rows[0].id as string;
+    // An ordinary failed attempt is recorded by the processor, not this handler.
+    const queued = await queue!.getJob(eventId);
+    await recordDeferredFailure(pool!, queued!, new Error("retryable"));
+    const unchanged = await pool!.query(
+      "SELECT status FROM processing_jobs WHERE id = $1",
+      [jobId],
+    );
+    expect(unchanged.rows[0].status).toBe("queued");
+
+    // BullMQ's stalled-job check sets this field once a job exceeds maxStalledCount.
+    await redis!.hset(
+      queue!.toKey(eventId),
+      "defa",
+      "job stalled more than allowable limit",
+    );
+    const connection = new IORedis(redisUrl!, { maxRetriesPerRequest: null });
+    let processorCalls = 0;
+    const worker = new Worker(
+      queue!.name,
+      async () => {
+        processorCalls++;
+      },
+      { connection },
+    );
+    try {
+      const [job, error] = await new Promise<[Job<DocumentEvent>, Error]>(
+        (resolve) =>
+          worker.once("failed", (failedJob, failure) =>
+            resolve([failedJob!, failure]),
+          ),
+      );
+      await recordDeferredFailure(pool!, job, error);
+    } finally {
+      await worker.close();
+      await connection.quit();
+    }
+    expect(processorCalls).toBe(0);
+    const result = await pool!.query(
+      `SELECT j.status, j.stage, d.status AS document_status, dl.reason
+       FROM processing_jobs j
+       JOIN documents d ON d.id = j.document_id
+       JOIN dead_letter_jobs dl ON dl.job_id = j.id
+       WHERE j.id = $1`,
+      [jobId],
+    );
+    expect(result.rows[0]).toEqual({
+      status: "failed",
+      stage: "dead_letter",
+      document_status: "failed",
+      reason: "job stalled more than allowable limit",
+    });
+  });
+
+  it("releases the workspace lock when a statement times out, so a retry can finish", async () => {
+    const { owner, workspaceId } = await setup();
+    const upload = await request(app!)
+      .post(`/workspaces/${workspaceId}/documents`)
+      .set("Idempotency-Key", randomUUID())
+      .auth(owner.body.token, { type: "bearer" })
+      .attach("file", Buffer.from("Statement timeout example."), {
+        filename: "timeout.txt",
+        contentType: "text/plain",
+      })
+      .expect(202);
+    const row = await pool!.query(
+      "SELECT payload FROM outbox_events WHERE job_id = $1",
+      [upload.body.jobId],
+    );
+    const event = row.rows[0].payload as DocumentEvent;
+    const impatient = createPool(databaseUrl!, { statement_timeout: 300 });
+    const blocker = await pool!.connect();
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query(
+        "SELECT 1 FROM processing_jobs WHERE id = $1 FOR UPDATE",
+        [event.jobId],
+      );
+      await expect(
+        processDocumentEvent(impatient, event, 1, embeddings),
+      ).rejects.toThrow(/statement timeout/);
+      const locks = await pool!.query(
+        "SELECT count(*)::int AS count FROM pg_locks WHERE locktype = 'advisory'",
+      );
+      expect(locks.rows[0].count).toBe(0);
+    } finally {
+      await blocker.query("ROLLBACK");
+      blocker.release();
+      await impatient.end();
+    }
+    await processDocumentEvent(pool!, event, 2, embeddings);
+    const completed = await pool!.query(
+      "SELECT status FROM processing_jobs WHERE id = $1",
+      [upload.body.jobId],
+    );
+    expect(completed.rows[0].status).toBe("completed");
   });
 
   it("protects operational metrics and reports persisted work and usage", async () => {
