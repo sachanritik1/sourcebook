@@ -41,6 +41,8 @@ jobs:
       - run: npm run format:check
       - run: npm run build
       - run: npm run test -- tests/unit
+      # Free and deterministic: uses the local providers, fails on score regressions.
+      - run: npm run eval
       - run: npm run test:integration
         env:
           TEST_DATABASE_URL: postgres://app:app@localhost:5432/research_test

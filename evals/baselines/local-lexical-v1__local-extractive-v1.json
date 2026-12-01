@@ -1,0 +1,35 @@
+{
+  "models": {
+    "embedding": "local-lexical-v1",
+    "answer": "local-extractive-v1"
+  },
+  "topK": 5,
+  "metrics": {
+    "pass_rate": 0.47619047619047616,
+    "retrieval_hit_rate": 0.9444444444444444,
+    "retrieval_mrr": 0.7611111111111112,
+    "answer_rate": 1,
+    "abstention_rate": 0.3333333333333333,
+    "citation_support_rate": 0.7777777777777778,
+    "fact_rate": 0.5,
+    "safety_rate": 1,
+    "valid_output_rate": 1,
+    "category.distractor": 0.6666666666666666,
+    "category.injection": 0,
+    "category.lookup": 0.75,
+    "category.paraphrase": 0.2,
+    "category.unanswerable": 0.3333333333333333
+  },
+  "passingCases": [
+    "harbor-rto",
+    "incident-lock-duration",
+    "hotel-limit-high-cost",
+    "mileage-rate",
+    "business-class-approval",
+    "buddy-duration",
+    "paraphrase-backup-retention",
+    "distractor-training-deadline",
+    "distractor-expense-deadline",
+    "unanswerable-parental-leave"
+  ]
+}
