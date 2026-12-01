@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import type { Queue } from "bullmq";
 import pino from "pino";
-import { createPool } from "../db/pool";
+import { createBackgroundPool } from "../db/pool";
 import { createQueue } from "./queue";
 import { documentEventSchema } from "./types";
 import { recordFailure } from "./processor";
@@ -85,7 +85,7 @@ export async function reconcileJobs(
     `SELECT o.id AS event_id, o.payload, j.max_attempts, j.id AS job_id FROM processing_jobs j
      JOIN outbox_events o ON o.id = j.current_event_id
      WHERE j.status IN ('queued', 'processing') AND o.published_at IS NOT NULL
-       AND j.updated_at < now() - interval '2 minutes'
+       AND j.updated_at < now() - interval '30 seconds'
        AND (j.last_reconciled_at IS NULL OR j.last_reconciled_at < now() - interval '1 minute')
      ORDER BY COALESCE(j.last_reconciled_at, j.updated_at), j.id LIMIT 50`,
   );
@@ -124,7 +124,7 @@ async function main() {
   const redisUrl = process.env.REDIS_URL;
   if (!databaseUrl || !redisUrl)
     throw new Error("DATABASE_URL and REDIS_URL are required");
-  const pool = createPool(databaseUrl);
+  const pool = createBackgroundPool(databaseUrl);
   const objects = configuredObjectStore();
   const { queue, connection } = createQueue(redisUrl);
   let stopping = false;
@@ -139,7 +139,7 @@ async function main() {
     while (!stopping) {
       try {
         await publishPending(pool, queue);
-        if (++polls % 30 === 0) await reconcileJobs(pool, queue);
+        if (++polls % 10 === 0) await reconcileJobs(pool, queue);
         if (objects && polls % 60 === 0)
           await cleanupStagedUploads(pool, objects);
         if (polls % 60 === 0) {
