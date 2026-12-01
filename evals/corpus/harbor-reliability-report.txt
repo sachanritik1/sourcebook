@@ -1,0 +1,13 @@
+Harbor Reliability Report, Q3
+
+Summary. The Harbor ledger service met its availability objective in Q3. Measured availability was 99.97 percent against a target of 99.95 percent. Error budget consumption reached 41 percent of the quarterly budget, most of it from a single incident in August. No customer data was lost during the quarter.
+
+Incident HR-212. On 14 August, a schema migration locked the transactions table for 38 minutes. Writes failed during the lock while reads continued to be served from replicas. The root cause was a migration that added a column with a default value to a very large table. The remediation is to run all migrations through the online migration tool, which applies defaults in small batches. A follow-up review found two other migrations with the same pattern; both were rewritten before release.
+
+Recovery objectives. Harbor's recovery time objective (RTO) is 15 minutes and its recovery point objective (RPO) is 5 minutes. Point-in-time backups are taken continuously and retained for 35 days. A full restore drill on 2 September completed in 11 minutes, inside the objective.
+
+On-call. The primary on-call rotation has six engineers, each serving one week at a time. Pages that are not acknowledged within 10 minutes escalate to the secondary on-call engineer. Median time to acknowledge in Q3 was 3 minutes, and no page escalated past the secondary.
+
+Capacity. Peak write throughput was 4,200 transactions per second during the end-of-month batch. The database cluster is sized for 9,000 transactions per second. The team plans to add a read replica in the Frankfurt region in Q4 to reduce read latency for European customers.
+
+Open risks. The certificate for the internal ledger API expires on 30 November and renewal is still a manual task. Automating the renewal is scheduled for October. The replica lag alert threshold is also under review because it fired eleven times in Q3 without a real problem.

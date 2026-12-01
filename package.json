@@ -11,13 +11,14 @@
     "worker": "tsx src/processing/worker.ts",
     "migrate": "tsx src/db/migrate.ts",
     "migrate:prod": "node dist/db/migrate.js",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p evals",
     "lint": "eslint .",
     "format:check": "prettier --check .",
     "format": "prettier --write .",
     "test": "vitest run",
     "pretest:integration": "npm run build",
-    "test:integration": "vitest run tests/integration"
+    "test:integration": "vitest run tests/integration",
+    "eval": "tsx evals/run.ts"
   },
   "engines": {
     "node": ">=22"

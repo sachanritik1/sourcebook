@@ -1,0 +1,13 @@
+Engineering Onboarding Guide
+
+Before day one. Your laptop ships to your home address five business days before your start date. If it has not arrived three days before you start, contact the IT help desk. Do not install personal software on the laptop before your security setup is complete.
+
+First week. On day one you will receive your accounts, meet your manager, and join the team channels. Security awareness training must be completed within 30 days of your start date, and production access is not granted until it is complete. Most of the first week is spent reading the architecture overview and pairing with teammates.
+
+Production access. Requests go through the access portal and need approval from both your manager and the service owner. Access is granted for 12 hours at a time and must be requested again after it expires. Every production session is recorded for audit purposes.
+
+Development environment. Clone the monorepo and run the setup script, which installs Node.js 22, the database tools, and the pre-commit hooks. The full test suite takes about eight minutes on a standard laptop. Ask in the developer tools channel if the setup script fails.
+
+Buddy program. Each new engineer is paired with an onboarding buddy for the first 60 days. Your buddy reviews your first pull requests and answers questions that do not need a manager.
+
+First deploy. Most new engineers ship a change to production in their second week. Deploys follow the normal review process, and there is a deploy freeze every Friday after 2 p.m. local time.

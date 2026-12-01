@@ -4,3 +4,4 @@ coverage
 web/.next
 web/tsconfig.tsbuildinfo
 package-lock.json
+evals/results

@@ -100,7 +100,8 @@ export class LocalExtractiveAnswers implements AnswerProvider {
     );
     let best: { sentence: string; source: number; score: number } | undefined;
     for (const [index, chunk] of chunks.entries()) {
-      for (const sentence of chunk.content.match(/[^.!?]+[.!?]?/g) ?? []) {
+      // A sentence ends at . ! or ? followed by whitespace, so decimals like 0.67 stay intact.
+      for (const sentence of chunk.content.split(/(?<=[.!?])\s+/)) {
         const words = new Set(
           sentence.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [],
         );

@@ -1,6 +1,28 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { citedAnswer } from "../../src/ai/answers";
+import { citedAnswer, LocalExtractiveAnswers } from "../../src/ai/answers";
+
+describe("local extractive answers", () => {
+  it("keeps decimal numbers inside the extracted sentence", async () => {
+    const draft = await new LocalExtractiveAnswers().answer(
+      "What rate is personal mileage reimbursed at?",
+      [
+        {
+          chunkId: randomUUID(),
+          documentId: randomUUID(),
+          filename: "policy.txt",
+          ordinal: 0,
+          content:
+            "Booking is separate. Personal car mileage is reimbursed at 0.67 dollars per mile. Parking is extra.",
+          score: 0.9,
+        },
+      ],
+    );
+    expect(draft.answer).toBe(
+      "Personal car mileage is reimbursed at 0.67 dollars per mile.",
+    );
+  });
+});
 
 describe("answer citations", () => {
   it("includes only the cited source excerpt", () => {
